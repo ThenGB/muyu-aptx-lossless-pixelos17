@@ -85,6 +85,8 @@ REMOVE_PREFIXES = (
     "hardware/nxp/",
     "hardware/st/",
     "hardware/qcom/",
+    "hardware/qcom-caf/",
+    "hardware/lineage/",
     "hardware/ti/",
     "hardware/knowles/",
     "hardware/invensense",

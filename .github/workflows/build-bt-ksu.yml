@@ -94,6 +94,11 @@ jobs:
         run: |
           set -e
           cd "$AOSP_DIR"
+          # Satisfy board_config.mk check_vndk_version without syncing multi-GB prebuilts/vndk
+          for v in 31 32 33 34; do
+            mkdir -p "prebuilts/vndk/v${v}/arm64"
+            touch "prebuilts/vndk/v${v}/arm64/Android.bp"
+          done
           export ALLOW_MISSING_DEPENDENCIES=true
           export SOONG_ALLOW_MISSING_DEPENDENCIES=true
           export SKIP_ABI_CHECKS=true
