@@ -149,6 +149,13 @@ def main() -> None:
         "android_device.go: nil-guard a.allImagesZip in MakeVars",
     )
 
+    patch_file(
+        root / "build/soong/android/all_teams.go",
+        "\t\tif found {\n\t\t\ttrendy_team_id = *teamProperties.Trendy_team_id\n\t\t}",
+        "\t\tif found && teamProperties.Trendy_team_id != nil {\n\t\t\ttrendy_team_id = *teamProperties.Trendy_team_id\n\t\t}",
+        "all_teams.go: nil-guard teamProperties.Trendy_team_id",
+    )
+
     print("All Soong reduced-manifest guards applied cleanly!")
 
 
