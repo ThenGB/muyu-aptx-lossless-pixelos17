@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""
+Patch Android 17 Soong so ALLOW_MISSING_DEPENDENCIES=true also skips:
+  1. Java sdk_library prebuilt latest API compat checks (avoids syncing 10 GB prebuilts/sdk)
+  2. Missing team / default_team metadata modules (avoids syncing Automotive/Car)
+  3. Missing license metadata modules from trimmed projects
+"""
+
+import sys
+from pathlib import Path
+
+
+def patch_file(path: Path, needle: str, replacement: str, label: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    if replacement in text:
+        print(f"  [SKIP] {label}")
+        return
+    if needle not in text:
+        raise RuntimeError(f"Needle not found in {path} for {label}")
+    path.write_text(text.replace(needle, replacement, 1), encoding="utf-8")
+    print(f"  [OK]   {label}")
+
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        print(f"Usage: {sys.argv[0]} /path/to/aosp_root", file=sys.stderr)
+        sys.exit(2)
+
+    root = Path(sys.argv[1]).resolve()
+
+    patch_file(
+        root / "build/soong/java/sdk_library.go",
+        "\tif len(missingApiModules) != 0 && !module.sdkLibraryProperties.Unsafe_ignore_missing_latest_api {",
+        "\tif ctx.Config().AllowMissingDependencies() {\n"
+        "\t\tmodule.sdkLibraryProperties.Unsafe_ignore_missing_latest_api = true\n"
+        "\t}\n"
+        "\tif len(missingApiModules) != 0 && !module.sdkLibraryProperties.Unsafe_ignore_missing_latest_api {",
+        "sdk_library.go: AllowMissingDependencies skips latest API check",
+    )
+
+    patch_file(
+        root / "build/soong/android/package.go",
+        "\tif p.properties.Default_team != nil {",
+        "\tif p.properties.Default_team != nil && (!ctx.Config().AllowMissingDependencies() || ctx.OtherModuleExists(*p.properties.Default_team)) {",
+        "package.go: AllowMissingDependencies guards Default_team",
+    )
+
+    patch_file(
+        root / "build/soong/android/module.go",
+        '\tif m.Team() != "" {',
+        '\tif m.Team() != "" && (!ctx.Config().AllowMissingDependencies() || ctx.OtherModuleExists(m.Team())) {',
+        "module.go: AllowMissingDependencies guards module Team",
+    )
+
+    patch_file(
+        root / "build/soong/android/licenses.go",
+        "\tctx.AddVariationDependencies(nil, licensesTag, fullyQualifiedLicenseNames...)",
+        "\tif ctx.Config().AllowMissingDependencies() {\n"
+        "\t\tfiltered := fullyQualifiedLicenseNames[:0]\n"
+        "\t\tfor _, l := range fullyQualifiedLicenseNames {\n"
+        "\t\t\tif ctx.OtherModuleExists(l) {\n"
+        "\t\t\t\tfiltered = append(filtered, l)\n"
+        "\t\t\t}\n"
+        "\t\t}\n"
+        "\t\tfullyQualifiedLicenseNames = filtered\n"
+        "\t}\n"
+        "\tctx.AddVariationDependencies(nil, licensesTag, fullyQualifiedLicenseNames...)",
+        "licenses.go: AllowMissingDependencies filters missing license modules",
+    )
+
+    print("All Soong reduced-manifest guards applied cleanly!")
+
+
+if __name__ == "__main__":
+    main()

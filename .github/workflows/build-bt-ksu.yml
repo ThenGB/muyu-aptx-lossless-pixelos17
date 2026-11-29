@@ -103,50 +103,8 @@ jobs:
           mkdir -p vendor/custom/build
           touch vendor/custom/build/envsetup.sh
           # When ALLOW_MISSING_DEPENDENCIES=true (building C++/Rust libbluetooth_jni only),
-          # skip Java sdk_library prebuilt latest API tracking checks and missing team metadata deps.
-          python3 -c '
-          from pathlib import Path
-
-          p = Path("build/soong/java/sdk_library.go")
-          s = p.read_text()
-          needle = "\tif len(missingApiModules) != 0 && !module.sdkLibraryProperties.Unsafe_ignore_missing_latest_api {"
-          assert needle in s, "needle not found in sdk_library.go"
-          s = s.replace(needle, "\tif ctx.Config().AllowMissingDependencies() {\n\t\tmodule.sdkLibraryProperties.Unsafe_ignore_missing_latest_api = true\n\t}\n" + needle, 1)
-          p.write_text(s)
-
-          p2 = Path("build/soong/android/package.go")
-          s2 = p2.read_text()
-          n2 = "\tif p.properties.Default_team != nil {"
-          assert n2 in s2, "needle not found in package.go"
-          s2 = s2.replace(n2, "\tif p.properties.Default_team != nil && (!ctx.Config().AllowMissingDependencies() || ctx.OtherModuleExists(*p.properties.Default_team)) {", 1)
-          p2.write_text(s2)
-
-          p3 = Path("build/soong/android/module.go")
-          s3 = p3.read_text()
-          n3 = "\tif m.Team() != \"\" {"
-          assert n3 in s3, "needle not found in module.go"
-          s3 = s3.replace(n3, "\tif m.Team() != \"\" && (!ctx.Config().AllowMissingDependencies() || ctx.OtherModuleExists(m.Team())) {", 1)
-          p3.write_text(s3)
-
-          p4 = Path("build/soong/android/licenses.go")
-          s4 = p4.read_text()
-          n4 = "\tctx.AddVariationDependencies(nil, licensesTag, fullyQualifiedLicenseNames...)"
-          assert n4 in s4, "needle not found in licenses.go"
-          r4 = """\tif ctx.Config().AllowMissingDependencies() {
-\t\tfiltered := fullyQualifiedLicenseNames[:0]
-\t\tfor _, l := range fullyQualifiedLicenseNames {
-\t\t\tif ctx.OtherModuleExists(l) {
-\t\t\t\tfiltered = append(filtered, l)
-\t\t\t}
-\t\t}
-\t\tfullyQualifiedLicenseNames = filtered
-\t}
-\tctx.AddVariationDependencies(nil, licensesTag, fullyQualifiedLicenseNames...)"""
-          s4 = s4.replace(n4, r4, 1)
-          p4.write_text(s4)
-
-          print("Patched Soong reduced-manifest guards cleanly")
-          '
+          # skip Java sdk_library prebuilt latest API checks and missing team/license metadata deps.
+          python3 "$GITHUB_WORKSPACE/scripts/patch_soong_reduced.py" "$AOSP_DIR"
           export ALLOW_MISSING_DEPENDENCIES=true
           export SOONG_ALLOW_MISSING_DEPENDENCIES=true
           export SKIP_ABI_CHECKS=true
