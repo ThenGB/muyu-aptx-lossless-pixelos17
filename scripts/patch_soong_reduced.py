@@ -115,6 +115,16 @@ def main() -> None:
         "soong_build/main.go: cap Go heap to 11 GiB (GOGC=25) to avoid 16 GB runner swap thrash",
     )
 
+    patch_file(
+        root / "build/soong/java/ravenwood.go",
+        "\tutils := ctx.GetDirectDepsProxyWithTag(ravenwoodUtilsTag)[0]\n",
+        "\tif ctx.Config().AllowMissingDependencies() && (len(ctx.GetDirectDepsProxyWithTag(ravenwoodUtilsTag)) == 0 || len(ctx.GetDirectDepsProxyWithTag(ravenwoodRuntimeTag)) == 0) {\n"
+        "\t\treturn\n"
+        "\t}\n"
+        "\tutils := ctx.GetDirectDepsProxyWithTag(ravenwoodUtilsTag)[0]\n",
+        "ravenwood.go: guard empty ravenwood runtime deps under AllowMissingDependencies",
+    )
+
     print("All Soong reduced-manifest guards applied cleanly!")
 
 

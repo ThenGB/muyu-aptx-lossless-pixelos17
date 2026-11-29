@@ -88,7 +88,6 @@ jobs:
             "$AOSP_DIR/frameworks/base/services" \
             "$AOSP_DIR/frameworks/base/core/tests" \
             "$AOSP_DIR/frameworks/base/libs/WindowManager" \
-            "$AOSP_DIR/frameworks/base/ravenwood" \
             "$AOSP_DIR/frameworks/base/apct-tests" \
             "$AOSP_DIR/frameworks/base/media/tests" \
             "$AOSP_DIR/art/test"
