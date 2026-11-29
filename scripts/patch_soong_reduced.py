@@ -132,6 +132,16 @@ def main() -> None:
         "apex.go: skip unrelated apex_test duplicate check under AllowMissingDependencies",
     )
 
+    patch_file(
+        root / "build/soong/filesystem/android_device.go",
+        "func (a *androidDevice) GenerateAndroidBuildActions(ctx android.ModuleContext) {\n",
+        "func (a *androidDevice) GenerateAndroidBuildActions(ctx android.ModuleContext) {\n"
+        "\tif ctx.Config().AllowMissingDependencies() {\n"
+        "\t\treturn\n"
+        "\t}\n",
+        "android_device.go: skip full ROM/target-files image packaging when building single library",
+    )
+
     print("All Soong reduced-manifest guards applied cleanly!")
 
 
