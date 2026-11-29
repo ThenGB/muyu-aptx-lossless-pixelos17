@@ -56,7 +56,6 @@ REMOVE_PREFIXES = (
     "prebuilts/rust-toolchain/darwin",
     "prebuilts/rust-toolchain/linux-musl-x86",
     "prebuilts/sdk",
-    "prebuilts/siso",
     "prebuilts/vndk/",
     "external/angle",
     "external/chromium",

@@ -104,7 +104,7 @@ jobs:
           export SKIP_ABI_CHECKS=true
           source build/envsetup.sh
           lunch "aosp_arm64-${TARGET_RELEASE}-userdebug" || lunch "aosp_arm64-trunk_staging-userdebug"
-          m -j4 libbluetooth_jni
+          m -j4 --soong-only libbluetooth_jni || m -j4 libbluetooth_jni
 
       - name: Verify compiled libbluetooth_jni.so & package KernelSU module
         run: |
