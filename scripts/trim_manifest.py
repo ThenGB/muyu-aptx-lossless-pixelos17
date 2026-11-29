@@ -94,6 +94,7 @@ REMOVE_PREFIXES = (
 )
 
 KEEP_PATHS = {
+    "kernel/configs",
     "packages/modules/Bluetooth",
     "packages/modules/common",
     "packages/modules/StatsD",
