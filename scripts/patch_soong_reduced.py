@@ -94,6 +94,13 @@ def main() -> None:
         "genrule.go: AllowMissingDependencies defers empty locations errors",
     )
 
+    patch_file(
+        root / "build/soong/java/droidstubs.go",
+        '\t\tif extensions_dir == "" {\n\t\t\tctx.ModuleErrorf("extensions_info_file set, but no SDK extension dirs found")\n\t\t}',
+        '\t\tif extensions_dir == "" && !ctx.Config().AllowMissingDependencies() {\n\t\t\tctx.ModuleErrorf("extensions_info_file set, but no SDK extension dirs found")\n\t\t}',
+        "droidstubs.go: AllowMissingDependencies skips missing prebuilts/sdk/extensions",
+    )
+
     print("All Soong reduced-manifest guards applied cleanly!")
 
 
