@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BtLosslessUI</string>
+    <string name="xposed_description">Adds aptX Lossless / Adaptive codec indicator badges in the Bluetooth device list and per-device aptX Lossless &amp; LE Audio (LC3) toggles in Settings (PixelOS 17).</string>
+</resources>

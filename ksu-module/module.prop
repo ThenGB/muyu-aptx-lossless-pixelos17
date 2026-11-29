@@ -1,0 +1,6 @@
+id=muyu_aptx_lossless
+name=muyu aptX Lossless & Codec Optimizer (PixelOS 17)
+version=v1.0.0
+versionCode=100
+author=muyu-aptx-lossless-pixelos17
+description=Enables Qualcomm aptX Adaptive R2.1/R2.2 Lossless A2DP Hardware Offload, audio policy formats, and BT codec optimizations on Xiaomi Pad 7 Pro (muyu) running PixelOS 17.

@@ -1,0 +1,142 @@
+name: Build libbluetooth_jni & KernelSU Module (PixelOS 17)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_release:
+        description: "AOSP TARGET_RELEASE (PixelOS 17 uses cp2a)"
+        required: false
+        default: "cp2a"
+      extra_sync_paths:
+        description: "Optional space-separated extra repo paths to sync if Soong requests them"
+        required: false
+        default: ""
+
+jobs:
+  build-bt-ksu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - name: Checkout patch repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space & add 16 GB swap
+        run: |
+          echo "=== Disk before cleanup ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell /usr/local/share/chromium /usr/local/bin/aliyun /usr/local/bin/azcopy /usr/local/bin/bicep /usr/local/bin/minikube /usr/local/bin/packer /usr/local/bin/pulumi* /usr/local/bin/terraform
+          sudo docker image prune --all --force || true
+          sudo apt-get clean
+          # Put 12 GB swap on root (or /mnt if root < 20G), keeping /mnt max free for AOSP
+          sudo swapoff -a || true
+          ROOT_AVAIL_GB=$(df -BG --output=avail / | tail -n1 | tr -dc '0-9')
+          MNT_AVAIL_GB=$(df -BG --output=avail /mnt | tail -n1 | tr -dc '0-9')
+          echo "ROOT_AVAIL_GB=${ROOT_AVAIL_GB}, MNT_AVAIL_GB=${MNT_AVAIL_GB}"
+          if [ "$ROOT_AVAIL_GB" -ge 22 ]; then
+            SWAP_PATH="/swapfile"
+          else
+            SWAP_PATH="/mnt/swapfile"
+          fi
+          sudo fallocate -l 12G "$SWAP_PATH"
+          sudo chmod 600 "$SWAP_PATH"
+          sudo mkswap "$SWAP_PATH"
+          sudo swapon "$SWAP_PATH"
+          # Pick the partition with the most free space for AOSP_DIR
+          ROOT_AVAIL_GB=$(df -BG --output=avail / | tail -n1 | tr -dc '0-9')
+          MNT_AVAIL_GB=$(df -BG --output=avail /mnt | tail -n1 | tr -dc '0-9')
+          if [ "$MNT_AVAIL_GB" -ge "$ROOT_AVAIL_GB" ]; then
+            echo "AOSP_DIR=/mnt/aosp" >> "$GITHUB_ENV"
+          else
+            echo "AOSP_DIR=/home/runner/aosp" >> "$GITHUB_ENV"
+          fi
+          echo "=== Disk & memory after cleanup ==="
+          df -h
+          free -h
+
+      - name: Install AOSP build dependencies & repo tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git git-lfs gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev \
+            lib32z1-dev libelf-dev liblz4-tool libncurses6 libsdl1.2-dev libssl-dev \
+            libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools \
+            xsltproc zip zlib1g-dev python3 python-is-python3 patchelf binutils
+          mkdir -p "$HOME/bin"
+          curl -sSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git config --global user.name "muyu-ci"
+          git config --global user.email "muyu-ci@users.noreply.github.com"
+          git config --global color.ui false
+
+      - name: Initialize & sync trimmed PixelOS 17 manifest
+        run: |
+          sudo mkdir -p "$AOSP_DIR"
+          sudo chown -R "$(id -u):$(id -g)" "$AOSP_DIR"
+          cd "$AOSP_DIR"
+          repo init -u https://github.com/PixelOS-AOSP/android_manifest -b seventeen --depth=1 --git-lfs
+          python3 "$GITHUB_WORKSPACE/scripts/trim_manifest.py" "$AOSP_DIR"
+          repo sync -c --no-clone-bundle --no-tags --optimized-fetch --prune --force-sync -j8
+          # Reclaim ~12-18 GB of git object history before compiling
+          rm -rf "$AOSP_DIR/.repo"
+          find "$AOSP_DIR" -maxdepth 4 -name ".git" -type d -exec rm -rf {} + 2>/dev/null || true
+          echo "=== Disk after trimmed sync ==="
+          df -h
+
+      - name: Apply aptX Adaptive R2.2 Lossless patches
+        run: |
+          python3 "$GITHUB_WORKSPACE/patches/bluetooth/apply_bt_patch.py" "$AOSP_DIR/packages/modules/Bluetooth"
+
+      - name: Compile libbluetooth_jni (arm64, PixelOS 17)
+        env:
+          TARGET_RELEASE: ${{ github.event.inputs.target_release || 'cp2a' }}
+        run: |
+          set -e
+          cd "$AOSP_DIR"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export SOONG_ALLOW_MISSING_DEPENDENCIES=true
+          export SKIP_ABI_CHECKS=true
+          source build/envsetup.sh
+          lunch "aosp_arm64-${TARGET_RELEASE}-userdebug" || lunch "aosp_arm64-trunk_staging-userdebug"
+          m -j4 libbluetooth_jni
+
+      - name: Verify compiled libbluetooth_jni.so & package KernelSU module
+        run: |
+          set -e
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          # Prefer the com.android.bt APEX variant of libbluetooth_jni.so
+          LIB_SO="$(find "$AOSP_DIR/out/soong/.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni" -path "*arm64*apex_com.android.bt*" -name "libbluetooth_jni.so" ! -path "*/unstripped/*" | head -n 1)"
+          if [ -z "$LIB_SO" ]; then
+            LIB_SO="$(find "$AOSP_DIR/out" -name "libbluetooth_jni.so" -path "*arm64*" ! -path "*/unstripped/*" | head -n 1)"
+          fi
+          if [ -z "$LIB_SO" ] || [ ! -f "$LIB_SO" ]; then
+            echo "ERROR: Could not locate compiled arm64 libbluetooth_jni.so!"
+            find "$AOSP_DIR/out" -name "libbluetooth_jni.so"
+            exit 1
+          fi
+          echo "Found compiled library: $LIB_SO"
+          file "$LIB_SO"
+          ls -lh "$LIB_SO"
+          readelf -d "$LIB_SO" | grep NEEDED
+          echo "=== Checking aptX Adaptive symbols/strings ==="
+          strings "$LIB_SO" | grep -E "aptX-Adaptive|A2dpAptxAdaptiveToHalConfig|Sink supports aptX-Adaptive R2.2 Lossless" | head -n 20
+
+          # Package KernelSU module zip
+          STAGE="$GITHUB_WORKSPACE/stage_ksu"
+          rm -rf "$STAGE"
+          cp -r "$GITHUB_WORKSPACE/ksu-module" "$STAGE"
+          mkdir -p "$STAGE/bin"
+          cp -f "$LIB_SO" "$STAGE/bin/libbluetooth_jni.so"
+          cp -f "$LIB_SO" "$GITHUB_WORKSPACE/dist/libbluetooth_jni.so"
+          (cd "$STAGE" && zip -r9 "$GITHUB_WORKSPACE/dist/muyu-aptx-lossless-ksu.zip" .)
+          ls -lh "$GITHUB_WORKSPACE/dist/"
+
+      - name: Upload KernelSU module & libbluetooth_jni.so
+        uses: actions/upload-artifact@v4
+        with:
+          name: muyu-aptx-lossless-ksu
+          path: |
+            dist/muyu-aptx-lossless-ksu.zip
+            dist/libbluetooth_jni.so
+          retention-days: 30

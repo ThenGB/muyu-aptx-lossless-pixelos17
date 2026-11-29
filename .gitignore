@@ -1,0 +1,10 @@
+dist/
+stage_ksu/
+lsposed-ui/.gradle/
+lsposed-ui/build/
+lsposed-ui/app/build/
+lsposed-ui/local.properties
+*.iml
+.idea/
+__pycache__/
+*.pyc
