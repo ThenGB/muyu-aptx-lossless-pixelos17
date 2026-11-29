@@ -142,6 +142,13 @@ def main() -> None:
         "android_device.go: skip full ROM/target-files image packaging when building single library",
     )
 
+    patch_file(
+        root / "build/soong/filesystem/android_device.go",
+        '\tif proptools.Bool(a.deviceProps.Main_device) {\n\t\treturn []android.ModuleMakeVarsValue{{"SOONG_ONLY_ALL_IMAGES_ZIP", a.allImagesZip.String()}}\n\t}',
+        '\tif proptools.Bool(a.deviceProps.Main_device) && a.allImagesZip != nil {\n\t\treturn []android.ModuleMakeVarsValue{{"SOONG_ONLY_ALL_IMAGES_ZIP", a.allImagesZip.String()}}\n\t}',
+        "android_device.go: nil-guard a.allImagesZip in MakeVars",
+    )
+
     print("All Soong reduced-manifest guards applied cleanly!")
 
 
