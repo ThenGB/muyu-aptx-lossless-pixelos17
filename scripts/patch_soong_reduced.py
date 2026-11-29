@@ -125,6 +125,13 @@ def main() -> None:
         "ravenwood.go: guard empty ravenwood runtime deps under AllowMissingDependencies",
     )
 
+    patch_file(
+        root / "build/soong/apex/apex.go",
+        "\t\t\tif vctx.checkDuplicate && f.builtFile.String() != e.builtFile.String() {",
+        "\t\t\tif vctx.checkDuplicate && !mctx.Config().AllowMissingDependencies() && f.builtFile.String() != e.builtFile.String() {",
+        "apex.go: skip unrelated apex_test duplicate check under AllowMissingDependencies",
+    )
+
     print("All Soong reduced-manifest guards applied cleanly!")
 
 
