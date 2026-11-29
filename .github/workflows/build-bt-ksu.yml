@@ -103,16 +103,32 @@ jobs:
           mkdir -p vendor/custom/build
           touch vendor/custom/build/envsetup.sh
           # When ALLOW_MISSING_DEPENDENCIES=true (building C++/Rust libbluetooth_jni only),
-          # skip Java sdk_library prebuilt latest API tracking checks so multi-GB prebuilts/sdk is not needed.
+          # skip Java sdk_library prebuilt latest API tracking checks and missing team metadata deps.
           python3 -c '
           from pathlib import Path
+
           p = Path("build/soong/java/sdk_library.go")
           s = p.read_text()
           needle = "\tif len(missingApiModules) != 0 && !module.sdkLibraryProperties.Unsafe_ignore_missing_latest_api {"
           assert needle in s, "needle not found in sdk_library.go"
           s = s.replace(needle, "\tif ctx.Config().AllowMissingDependencies() {\n\t\tmodule.sdkLibraryProperties.Unsafe_ignore_missing_latest_api = true\n\t}\n" + needle, 1)
           p.write_text(s)
-          print("Patched build/soong/java/sdk_library.go cleanly")
+
+          p2 = Path("build/soong/android/package.go")
+          s2 = p2.read_text()
+          n2 = "\tif p.properties.Default_team != nil {"
+          assert n2 in s2, "needle not found in package.go"
+          s2 = s2.replace(n2, "\tif p.properties.Default_team != nil && (!ctx.Config().AllowMissingDependencies() || ctx.OtherModuleExists(*p.properties.Default_team)) {", 1)
+          p2.write_text(s2)
+
+          p3 = Path("build/soong/android/module.go")
+          s3 = p3.read_text()
+          n3 = "\tif m.Team() != \"\" {"
+          assert n3 in s3, "needle not found in module.go"
+          s3 = s3.replace(n3, "\tif m.Team() != \"\" && (!ctx.Config().AllowMissingDependencies() || ctx.OtherModuleExists(m.Team())) {", 1)
+          p3.write_text(s3)
+
+          print("Patched Soong reduced-manifest guards cleanly")
           '
           export ALLOW_MISSING_DEPENDENCIES=true
           export SOONG_ALLOW_MISSING_DEPENDENCIES=true
