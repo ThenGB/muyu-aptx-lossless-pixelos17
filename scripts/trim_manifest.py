@@ -60,6 +60,7 @@ REMOVE_PREFIXES = (
     "external/chromium",
     "external/clang",
     "external/cldr",
+    "external/cronet",
     "frameworks/compile/",
     "external/deqp",
     "external/ffmpeg",

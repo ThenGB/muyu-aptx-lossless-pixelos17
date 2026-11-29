@@ -68,6 +68,32 @@ def main() -> None:
         "licenses.go: AllowMissingDependencies filters missing license modules",
     )
 
+    patch_file(
+        root / "build/soong/genrule/genrule.go",
+        '\t\t\t\t\t\tif len(paths) == 0 {\n\t\t\t\t\t\t\treturn reportError("label %q has no files", label)\n',
+        '\t\t\t\t\t\tif len(paths) == 0 {\n'
+        '\t\t\t\t\t\t\tif ctx.Config().AllowMissingDependencies() {\n'
+        '\t\t\t\t\t\t\t\tctx.AddMissingDependencies([]string{label})\n'
+        '\t\t\t\t\t\t\t\treturn "***missing " + label + "***", nil\n'
+        '\t\t\t\t\t\t\t}\n'
+        '\t\t\t\t\t\t\treturn reportError("label %q has no files", label)\n',
+        "genrule.go: AllowMissingDependencies defers empty label errors",
+    )
+
+    patch_file(
+        root / "build/soong/genrule/genrule.go",
+        '\t\t\t\t\t\tif len(paths) == 0 {\n\t\t\t\t\t\t\treturn reportError("label %q has no files", label)\n\t\t\t\t\t\t}\n\t\t\t\t\t\treturn strings.Join(proptools.ShellEscapeList(paths), " "), nil',
+        '\t\t\t\t\t\tif len(paths) == 0 {\n'
+        '\t\t\t\t\t\t\tif ctx.Config().AllowMissingDependencies() {\n'
+        '\t\t\t\t\t\t\t\tctx.AddMissingDependencies([]string{label})\n'
+        '\t\t\t\t\t\t\t\treturn "***missing " + label + "***", nil\n'
+        '\t\t\t\t\t\t\t}\n'
+        '\t\t\t\t\t\t\treturn reportError("label %q has no files", label)\n'
+        '\t\t\t\t\t\t}\n'
+        '\t\t\t\t\t\treturn strings.Join(proptools.ShellEscapeList(paths), " "), nil',
+        "genrule.go: AllowMissingDependencies defers empty locations errors",
+    )
+
     print("All Soong reduced-manifest guards applied cleanly!")
 
 
