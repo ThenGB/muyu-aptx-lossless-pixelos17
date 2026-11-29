@@ -90,7 +90,8 @@ jobs:
             "$AOSP_DIR/frameworks/base/libs/WindowManager" \
             "$AOSP_DIR/frameworks/base/apct-tests" \
             "$AOSP_DIR/frameworks/base/media/tests" \
-            "$AOSP_DIR/art/test"
+            "$AOSP_DIR/art/test" \
+            "$AOSP_DIR/art/build/sdk"
           echo "=== Disk after trimmed sync ==="
           df -h
 
