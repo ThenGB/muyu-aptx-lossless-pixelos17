@@ -124,14 +124,28 @@ jobs:
           export GOMEMLIMIT=11GiB
           source build/envsetup.sh
           lunch "aosp_arm64-${TARGET_RELEASE}-userdebug" || lunch "aosp_arm64-trunk_staging-userdebug"
-          m -j4 --soong-only libbluetooth_jni
+          # Generate build.aosp_arm64.ninja first, then locate the exact com.android.bt APEX
+          # arm64 variant of libbluetooth_jni.so (includes _scs_ sanitizer & apex suffix).
+          m -j4 --soong-only nothing
+          TARGET_SO=$(grep -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/android_arm64_[^ :]*com\.android\.bt[^ :]*/libbluetooth_jni\.so' out/soong/build.aosp_arm64.ninja | grep -v '/unstripped/' | grep -v '/obj/' | head -n 1)
+          if [ -z "$TARGET_SO" ]; then
+            echo "Fallback: listing all libbluetooth_jni.so targets in ninja:"
+            grep -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/[^ :]*libbluetooth_jni\.so' out/soong/build.aosp_arm64.ninja | sort -u
+            TARGET_SO=$(grep -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/android_arm64_[^ :]*/libbluetooth_jni\.so' out/soong/build.aosp_arm64.ninja | grep -v '/unstripped/' | head -n 1)
+          fi
+          echo "Building exact target: $TARGET_SO"
+          echo "BUILT_LIB_SO=$AOSP_DIR/$TARGET_SO" >> "$GITHUB_ENV"
+          m -j4 --soong-only "$TARGET_SO"
 
       - name: Verify compiled libbluetooth_jni.so & package KernelSU module
         run: |
           set -e
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          # Prefer the com.android.bt APEX variant of libbluetooth_jni.so
-          LIB_SO="$(find "$AOSP_DIR/out/soong/.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni" -path "*arm64*apex_com.android.bt*" -name "libbluetooth_jni.so" ! -path "*/unstripped/*" | head -n 1)"
+          # Prefer the exact target built in the previous step
+          LIB_SO="$BUILT_LIB_SO"
+          if [ -z "$LIB_SO" ] || [ ! -f "$LIB_SO" ]; then
+            LIB_SO="$(find "$AOSP_DIR/out/soong/.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni" -path "*arm64*com.android.bt*" -name "libbluetooth_jni.so" ! -path "*/unstripped/*" | head -n 1)"
+          fi
           if [ -z "$LIB_SO" ]; then
             LIB_SO="$(find "$AOSP_DIR/out" -name "libbluetooth_jni.so" -path "*arm64*" ! -path "*/unstripped/*" | head -n 1)"
           fi
