@@ -128,6 +128,23 @@ jobs:
           s3 = s3.replace(n3, "\tif m.Team() != \"\" && (!ctx.Config().AllowMissingDependencies() || ctx.OtherModuleExists(m.Team())) {", 1)
           p3.write_text(s3)
 
+          p4 = Path("build/soong/android/licenses.go")
+          s4 = p4.read_text()
+          n4 = "\tctx.AddVariationDependencies(nil, licensesTag, fullyQualifiedLicenseNames...)"
+          assert n4 in s4, "needle not found in licenses.go"
+          r4 = """\tif ctx.Config().AllowMissingDependencies() {
+\t\tfiltered := fullyQualifiedLicenseNames[:0]
+\t\tfor _, l := range fullyQualifiedLicenseNames {
+\t\t\tif ctx.OtherModuleExists(l) {
+\t\t\t\tfiltered = append(filtered, l)
+\t\t\t}
+\t\t}
+\t\tfullyQualifiedLicenseNames = filtered
+\t}
+\tctx.AddVariationDependencies(nil, licensesTag, fullyQualifiedLicenseNames...)"""
+          s4 = s4.replace(n4, r4, 1)
+          p4.write_text(s4)
+
           print("Patched Soong reduced-manifest guards cleanly")
           '
           export ALLOW_MISSING_DEPENDENCIES=true

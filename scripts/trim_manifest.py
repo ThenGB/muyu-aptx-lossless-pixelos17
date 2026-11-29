@@ -78,6 +78,7 @@ REMOVE_PREFIXES = (
     "external/skia",
     "external/swiftshader",
     "external/tensorflow",
+    "external/trusty/",
     "external/vulkan-validation-layers",
     "external/webrtc",
     "external/wmediumd",
