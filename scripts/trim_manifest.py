@@ -59,7 +59,9 @@ REMOVE_PREFIXES = (
     "prebuilts/vndk/",
     "external/angle",
     "external/chromium",
+    "external/clang",
     "external/cldr",
+    "frameworks/compile/",
     "external/deqp",
     "external/ffmpeg",
     "external/google-fonts",
@@ -94,6 +96,7 @@ REMOVE_PREFIXES = (
 
 KEEP_PATHS = {
     "kernel/configs",
+    "test/app_compat/csuite",
     "packages/modules/Bluetooth",
     "packages/modules/common",
     "packages/modules/StatsD",
