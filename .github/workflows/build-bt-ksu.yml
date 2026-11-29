@@ -99,6 +99,18 @@ jobs:
             mkdir -p "prebuilts/vndk/v${v}/arm64"
             touch "prebuilts/vndk/v${v}/arm64/Android.bp"
           done
+          # When ALLOW_MISSING_DEPENDENCIES=true (building C++/Rust libbluetooth_jni only),
+          # skip Java sdk_library prebuilt latest API tracking checks so multi-GB prebuilts/sdk is not needed.
+          python3 -c '
+          from pathlib import Path
+          p = Path("build/soong/java/sdk_library.go")
+          s = p.read_text()
+          needle = "\tif len(missingApiModules) != 0 && !module.sdkLibraryProperties.Unsafe_ignore_missing_latest_api {"
+          assert needle in s, "needle not found in sdk_library.go"
+          s = s.replace(needle, "\tif ctx.Config().AllowMissingDependencies() {\n\t\tmodule.sdkLibraryProperties.Unsafe_ignore_missing_latest_api = true\n\t}\n" + needle, 1)
+          p.write_text(s)
+          print("Patched build/soong/java/sdk_library.go cleanly")
+          '
           export ALLOW_MISSING_DEPENDENCIES=true
           export SOONG_ALLOW_MISSING_DEPENDENCIES=true
           export SKIP_ABI_CHECKS=true
