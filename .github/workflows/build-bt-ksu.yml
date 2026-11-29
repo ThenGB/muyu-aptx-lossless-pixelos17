@@ -99,6 +99,9 @@ jobs:
             mkdir -p "prebuilts/vndk/v${v}/arm64"
             touch "prebuilts/vndk/v${v}/arm64/Android.bp"
           done
+          # Satisfy PixelOS build/envsetup.sh last line without syncing vendor/*
+          mkdir -p vendor/custom/build
+          touch vendor/custom/build/envsetup.sh
           # When ALLOW_MISSING_DEPENDENCIES=true (building C++/Rust libbluetooth_jni only),
           # skip Java sdk_library prebuilt latest API tracking checks so multi-GB prebuilts/sdk is not needed.
           python3 -c '
