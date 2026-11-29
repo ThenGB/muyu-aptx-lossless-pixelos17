@@ -32,12 +32,12 @@ jobs:
           ROOT_AVAIL_GB=$(df -BG --output=avail / | tail -n1 | tr -dc '0-9')
           MNT_AVAIL_GB=$(df -BG --output=avail /mnt | tail -n1 | tr -dc '0-9')
           echo "ROOT_AVAIL_GB=${ROOT_AVAIL_GB}, MNT_AVAIL_GB=${MNT_AVAIL_GB}"
-          if [ "$ROOT_AVAIL_GB" -ge 22 ]; then
+          if [ "$ROOT_AVAIL_GB" -ge 28 ]; then
             SWAP_PATH="/swapfile"
           else
             SWAP_PATH="/mnt/swapfile"
           fi
-          sudo fallocate -l 12G "$SWAP_PATH"
+          sudo fallocate -l 20G "$SWAP_PATH"
           sudo chmod 600 "$SWAP_PATH"
           sudo mkswap "$SWAP_PATH"
           sudo swapon "$SWAP_PATH"
@@ -78,9 +78,20 @@ jobs:
           repo init -u https://github.com/PixelOS-AOSP/android_manifest -b seventeen --depth=1 --git-lfs
           python3 "$GITHUB_WORKSPACE/scripts/trim_manifest.py" "$AOSP_DIR"
           repo sync -c --no-clone-bundle --no-tags --optimized-fetch --prune --force-sync -j8
-          # Reclaim ~12-18 GB of git object history before compiling
+          # Reclaim ~12-18 GB of git object history and prune huge unused Java/test trees
+          # so soong_build stays well inside 16 GB RAM without swapping.
           rm -rf "$AOSP_DIR/.repo"
           find "$AOSP_DIR" -maxdepth 4 -name ".git" -type d -exec rm -rf {} + 2>/dev/null || true
+          rm -rf \
+            "$AOSP_DIR/frameworks/base/tests" \
+            "$AOSP_DIR/frameworks/base/packages" \
+            "$AOSP_DIR/frameworks/base/services" \
+            "$AOSP_DIR/frameworks/base/core/tests" \
+            "$AOSP_DIR/frameworks/base/libs/WindowManager" \
+            "$AOSP_DIR/frameworks/base/ravenwood" \
+            "$AOSP_DIR/frameworks/base/apct-tests" \
+            "$AOSP_DIR/frameworks/base/media/tests" \
+            "$AOSP_DIR/art/test"
           echo "=== Disk after trimmed sync ==="
           df -h
 
@@ -107,7 +118,10 @@ jobs:
           python3 "$GITHUB_WORKSPACE/scripts/patch_soong_reduced.py" "$AOSP_DIR"
           export ALLOW_MISSING_DEPENDENCIES=true
           export SOONG_ALLOW_MISSING_DEPENDENCIES=true
+          export SOONG_INCREMENTAL_ANALYSIS=false
           export SKIP_ABI_CHECKS=true
+          export GOGC=25
+          export GOMEMLIMIT=11GiB
           source build/envsetup.sh
           lunch "aosp_arm64-${TARGET_RELEASE}-userdebug" || lunch "aosp_arm64-trunk_staging-userdebug"
           m -j4 --soong-only libbluetooth_jni

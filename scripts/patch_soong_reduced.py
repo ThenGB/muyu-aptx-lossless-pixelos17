@@ -101,6 +101,20 @@ def main() -> None:
         "droidstubs.go: AllowMissingDependencies skips missing prebuilts/sdk/extensions",
     )
 
+    patch_file(
+        root / "build/soong/cmd/soong_build/main.go",
+        '\t"runtime"\n',
+        '\t"runtime"\n\t"runtime/debug"\n',
+        "soong_build/main.go: import runtime/debug",
+    )
+
+    patch_file(
+        root / "build/soong/cmd/soong_build/main.go",
+        "func init() {\n",
+        "func init() {\n\tdebug.SetGCPercent(25)\n\tdebug.SetMemoryLimit(11 << 30)\n",
+        "soong_build/main.go: cap Go heap to 11 GiB (GOGC=25) to avoid 16 GB runner swap thrash",
+    )
+
     print("All Soong reduced-manifest guards applied cleanly!")
 
 
