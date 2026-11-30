@@ -113,6 +113,23 @@ jobs:
           # Satisfy PixelOS build/envsetup.sh last line without syncing vendor/*
           mkdir -p vendor/custom/build
           touch vendor/custom/build/envsetup.sh
+          # Provide //prebuilts/sdk:finalized-api-flags (~150 KB) for aconfig without syncing 15 GB prebuilts/sdk
+          for d in 35 36 36.1 37.0; do
+            mkdir -p "prebuilts/sdk/${d}"
+            curl -fsSL "https://android.googlesource.com/platform/prebuilts/sdk/+/refs/tags/android-17.0.0_r1/${d}/finalized-flags.txt?format=TEXT" \
+              | base64 -d > "prebuilts/sdk/${d}/finalized-flags.txt"
+          done
+          cat > prebuilts/sdk/Android.bp << 'EOF'
+          filegroup {
+              name: "finalized-api-flags",
+              srcs: [
+                  "*/finalized-flags.txt",
+              ],
+              visibility: [
+                  "//build/make/tools/aconfig:__subpackages__",
+              ],
+          }
+          EOF
           # When ALLOW_MISSING_DEPENDENCIES=true (building C++/Rust libbluetooth_jni only),
           # skip Java sdk_library prebuilt latest API checks and missing team/license metadata deps.
           python3 "$GITHUB_WORKSPACE/scripts/patch_soong_reduced.py" "$AOSP_DIR"
@@ -135,6 +152,20 @@ jobs:
           fi
           echo "Building exact target: $TARGET_SO"
           echo "BUILT_LIB_SO=$AOSP_DIR/$TARGET_SO" >> "$GITHUB_ENV"
+          # Fast pre-flight check: detect ANY missing dependencies in the target graph immediately
+          echo "=== Pre-flight missing-dependency scan ==="
+          NINJA_BIN="$(command -v prebuilts/build-tools/linux-x86/bin/ninja || find prebuilts/build-tools out -maxdepth 5 -name ninja -type f -executable 2>/dev/null | head -n 1 || true)"
+          if [ -n "$NINJA_BIN" ]; then
+            "$NINJA_BIN" -f out/soong/build.aosp_arm64.ninja -n -v "$TARGET_SO" 2>&1 | grep -F "missing dependencies:" | sort -u > /tmp/missing_deps.txt || true
+            if [ -s /tmp/missing_deps.txt ]; then
+              echo "ERROR: Found missing dependencies in target graph!"
+              cat /tmp/missing_deps.txt
+              exit 1
+            fi
+            echo "Pre-flight scan passed: 0 missing dependencies in $TARGET_SO graph."
+          else
+            echo "Skipping pre-flight scan (ninja binary not found)."
+          fi
           m -j4 --soong-only "$TARGET_SO"
 
       - name: Verify compiled libbluetooth_jni.so & package KernelSU module

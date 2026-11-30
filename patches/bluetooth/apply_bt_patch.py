@@ -389,6 +389,32 @@ def patch_a2dp_codec_config_cc(bt_root: Path) -> None:
     )
     replace_once(
         p,
+        """    if (!com_android_bluetooth_flags_lhdc_codec_support() &&
+        codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5) {
+      codec_priority = BTAV_A2DP_CODEC_PRIORITY_DISABLED;
+      log::info("LHDCv5 codec disabled");
+    }""",
+        """    if (!com_android_bluetooth_flags_lhdc_codec_support() &&
+        codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5) {
+      codec_priority = BTAV_A2DP_CODEC_PRIORITY_DISABLED;
+      log::info("LHDCv5 codec disabled");
+    }
+
+    // Prioritize aptX Adaptive (R2.2 Lossless) above LDAC/LHDC/aptX-HD when
+    // stock Bluetooth.apk does not supply an explicit priority for index 8.
+    if (codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_ADAPTIVE &&
+        codec_priority == BTAV_A2DP_CODEC_PRIORITY_DEFAULT) {
+      if (osi_property_get_bool("persist.bluetooth.aptx_adaptive.disabled", false)) {
+        codec_priority = BTAV_A2DP_CODEC_PRIORITY_DISABLED;
+      } else {
+        codec_priority = static_cast<btav_a2dp_codec_priority_t>(8001);
+      }
+      log::info("aptX Adaptive default priority set to {}", static_cast<int>(codec_priority));
+    }""",
+        "a2dp_codec_config.cc: default priority for aptX Adaptive",
+    )
+    replace_once(
+        p,
         """    case BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5:
       return "LHDCv5";""",
         """    case BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5:
@@ -531,32 +557,42 @@ bool A2dpAptxAdaptiveToHalConfig(const ahal_codec_configuration& config,
   }
 
   // Matches Qualcomm qti_codec_status.cc & vendor btaudio_offload_if.so expectations
-  aptx_adaptive_config.sinkBufferingMs = {20, 50, 20, 50, 20, 50};
-  aptx_adaptive_config.ttp = {
-          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_ll_0 - 128),
-          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_ll_1 - 128),
-          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_hq_0 - 128),
-          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_hq_1 - 128),
-          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_tws_0 - 128),
-          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_tws_1 - 128),
-  };
+  aptx_adaptive_config.sinkBufferingMs.minLowLatency = 20;
+  aptx_adaptive_config.sinkBufferingMs.maxLowLatency = 50;
+  aptx_adaptive_config.sinkBufferingMs.minHighQuality = 20;
+  aptx_adaptive_config.sinkBufferingMs.maxHighQuality = 50;
+  aptx_adaptive_config.sinkBufferingMs.minTws = 20;
+  aptx_adaptive_config.sinkBufferingMs.maxTws = 50;
+  aptx_adaptive_config.ttp.lowLowLatency =
+          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_ll_0 - 128);
+  aptx_adaptive_config.ttp.highLowLatency =
+          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_ll_1 - 128);
+  aptx_adaptive_config.ttp.lowHighQuality =
+          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_hq_0 - 128);
+  aptx_adaptive_config.ttp.highHighQuality =
+          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_hq_1 - 128);
+  aptx_adaptive_config.ttp.lowTws =
+          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_tws_0 - 128);
+  aptx_adaptive_config.ttp.highTws =
+          static_cast<int8_t>(adaptive_cie.aptx_data.ttp_tws_1 - 128);
   aptx_adaptive_config.inputMode = AptxAdaptiveInputMode::STEREO;
   aptx_adaptive_config.inputFadeDurationMs = 0xff;
+  using StreamByte = decltype(aptx_adaptive_config.aptxAdaptiveConfigStream)::value_type;
   aptx_adaptive_config.aptxAdaptiveConfigStream = {
-          adaptive_cie.aptx_data.cap_ext_ver_num,
-          static_cast<uint8_t>(adaptive_cie.aptx_data.aptx_adaptive_sup_features & 0x000000FF),
-          static_cast<uint8_t>((adaptive_cie.aptx_data.aptx_adaptive_sup_features & 0x0000FF00) >>
-                               8),
-          static_cast<uint8_t>((adaptive_cie.aptx_data.aptx_adaptive_sup_features & 0x00FF0000) >>
-                               16),
-          static_cast<uint8_t>((adaptive_cie.aptx_data.aptx_adaptive_sup_features & 0xFF000000) >>
-                               24),
-          adaptive_cie.aptx_data.first_setup_pref,
-          adaptive_cie.aptx_data.second_setup_pref,
-          adaptive_cie.aptx_data.third_setup_pref,
-          adaptive_cie.aptx_data.fourth_setup_pref,
-          adaptive_cie.aptx_data.eoc0,
-          adaptive_cie.aptx_data.eoc1,
+          static_cast<StreamByte>(adaptive_cie.aptx_data.cap_ext_ver_num),
+          static_cast<StreamByte>(adaptive_cie.aptx_data.aptx_adaptive_sup_features & 0x000000FF),
+          static_cast<StreamByte>((adaptive_cie.aptx_data.aptx_adaptive_sup_features & 0x0000FF00) >>
+                                  8),
+          static_cast<StreamByte>((adaptive_cie.aptx_data.aptx_adaptive_sup_features & 0x00FF0000) >>
+                                  16),
+          static_cast<StreamByte>((adaptive_cie.aptx_data.aptx_adaptive_sup_features & 0xFF000000) >>
+                                  24),
+          static_cast<StreamByte>(adaptive_cie.aptx_data.first_setup_pref),
+          static_cast<StreamByte>(adaptive_cie.aptx_data.second_setup_pref),
+          static_cast<StreamByte>(adaptive_cie.aptx_data.third_setup_pref),
+          static_cast<StreamByte>(adaptive_cie.aptx_data.fourth_setup_pref),
+          static_cast<StreamByte>(adaptive_cie.aptx_data.eoc0),
+          static_cast<StreamByte>(adaptive_cie.aptx_data.eoc1),
   };
 
   log::info("Configured AIDL aptX-Adaptive: sr={}Hz bps={} mode={} features=0x{:08x}",
