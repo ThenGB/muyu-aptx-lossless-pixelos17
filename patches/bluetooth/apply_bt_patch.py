@@ -89,8 +89,8 @@ def patch_a2dp_constants_h(bt_root: Path) -> None:
     replace_once(
         p,
         "#define AVDT_CODEC_SIZE 20",
-        "#define AVDT_CODEC_SIZE 48",
-        "a2dp_constants.h: raise AVDT_CODEC_SIZE to 48 for 42-byte aptX Adaptive CIE",
+        "#define AVDT_CODEC_SIZE 45",
+        "a2dp_constants.h: raise AVDT_CODEC_SIZE to 45 for QTI 42-byte aptX Adaptive CIE",
     )
     replace_once(
         p,
@@ -651,6 +651,209 @@ bool A2dpAptxAdaptiveToHalConfig(const ahal_codec_configuration& config,
     )
 
 
+def patch_bta_av_api_h(bt_root: Path) -> None:
+    p = bt_root / "system/bta/include/bta_av_api.h"
+    replace_once(
+        p,
+        """  BTA_AV_CODEC_TYPE_LDAC = 0x10,
+  BTA_AV_CODEC_TYPE_OPUS = 0x20
+} tBTA_AV_CODEC_TYPE;""",
+        """  BTA_AV_CODEC_TYPE_LDAC = 0x10,
+  BTA_AV_CODEC_TYPE_OPUS = 0x20,
+  BTA_AV_CODEC_TYPE_APTX_ADAPTIVE = 0x40
+} tBTA_AV_CODEC_TYPE;""",
+        "bta_av_api.h: add BTA_AV_CODEC_TYPE_APTX_ADAPTIVE",
+    )
+
+
+def patch_bta_av_aact_cc(bt_root: Path) -> None:
+    p = bt_root / "system/bta/av/bta_av_aact.cc"
+    replace_once(
+        p,
+        """// Default A2DP MTK offload coex opcode
+constexpr uint8_t kA2dpCoexOpcodeDefault = 0xA0;""",
+        """// Qualcomm Split A2DP Single-VSC offload opcodes (WCN785x / moselle / SM8635)
+static constexpr uint16_t kHciQtiControllerA2dpOpcode = 0x000A | HCI_GRP_VENDOR_SPECIFIC;
+static constexpr uint8_t kVsQhciA2dpOffloadStart = 0x0A;
+static constexpr uint8_t kVsQhciA2dpOffloadStop = 0x05;
+static constexpr uint8_t kVsQhciEncoderModeChange = 0x13;
+static constexpr uint8_t kQtiCodecTypeAptxAdaptive = 10;
+static constexpr uint8_t kQtiEncoderModeChangeId = 5;
+static constexpr uint16_t kQtiAptxModeHq = 0x1000;
+static bool s_qti_offload_active = false;
+
+static void bta_av_qti_send_aptx_mode(uint16_t enc_mode) {
+  uint8_t param[8] = {};
+  uint8_t* p_param = param;
+  *p_param++ = kVsQhciEncoderModeChange;
+  *p_param++ = 1;  // num_sub_band
+  *p_param++ = kQtiEncoderModeChangeId;
+  *p_param++ = 2;  // sizeof(uint16_t)
+  UINT16_TO_STREAM(p_param, enc_mode);
+  get_btm_client_interface().vendor.BTM_VendorSpecificCommand(
+          kHciQtiControllerA2dpOpcode, p_param - param, param, nullptr);
+  log::info("Sent QTI aptX-Adaptive encoder mode=0x{:04x}", enc_mode);
+}
+
+// Default A2DP MTK offload coex opcode
+constexpr uint8_t kA2dpCoexOpcodeDefault = 0xA0;""",
+        "bta_av_aact.cc: add QTI Split A2DP Single-VSC constants and mode helper",
+    )
+    replace_once(
+        p,
+        """    switch (sub_opcode) {
+      case VS_HCI_A2DP_OFFLOAD_STOP:
+      case VS_HCI_A2DP_OFFLOAD_STOP_V2:
+        log::debug("VS_HCI_STOP_A2DP_MEDIA successful");""",
+        """    switch (sub_opcode) {
+      case kVsQhciA2dpOffloadStop:
+        log::info("QTI VS_QHCI_STOP_A2DP_MEDIA successful");
+        break;
+      case VS_HCI_A2DP_OFFLOAD_STOP:
+      case VS_HCI_A2DP_OFFLOAD_STOP_V2:
+        log::debug("VS_HCI_STOP_A2DP_MEDIA successful");""",
+        "bta_av_aact.cc: handle QTI stop subopcode in offload_vendor_callback",
+    )
+    replace_once(
+        p,
+        """      case VS_HCI_A2DP_OFFLOAD_START:
+      case VS_HCI_A2DP_OFFLOAD_START_V2:
+        if (bta_av_cb.offload_start_pending_hndl) {
+          log::debug("VS_HCI_START_A2DP_MEDIA successful");
+          bta_av_cb.offload_started_hndl = bta_av_cb.offload_start_pending_hndl;
+          bta_av_cb.offload_start_pending_hndl = BTA_AV_INVALID_HANDLE;
+        } else {
+          log::info("No pending start command due to AVDTP suspend immediately");
+        }
+        (*bta_av_cb.p_cback)(BTA_AV_OFFLOAD_START_RSP_EVT, &value);
+        break;""",
+        """      case kVsQhciA2dpOffloadStart:
+        log::info("QTI VS_QHCI_A2DP_OFFLOAD_START successful!");
+        if (bta_av_cb.offload_start_pending_hndl) {
+          bta_av_cb.offload_started_hndl = bta_av_cb.offload_start_pending_hndl;
+          bta_av_cb.offload_start_pending_hndl = BTA_AV_INVALID_HANDLE;
+        } else {
+          log::info("No pending start command due to AVDTP suspend immediately");
+        }
+        bta_av_qti_send_aptx_mode(kQtiAptxModeHq);
+        (*bta_av_cb.p_cback)(BTA_AV_OFFLOAD_START_RSP_EVT, &value);
+        break;
+      case VS_HCI_A2DP_OFFLOAD_START:
+      case VS_HCI_A2DP_OFFLOAD_START_V2:
+        if (bta_av_cb.offload_start_pending_hndl) {
+          log::debug("VS_HCI_START_A2DP_MEDIA successful");
+          bta_av_cb.offload_started_hndl = bta_av_cb.offload_start_pending_hndl;
+          bta_av_cb.offload_start_pending_hndl = BTA_AV_INVALID_HANDLE;
+        } else {
+          log::info("No pending start command due to AVDTP suspend immediately");
+        }
+        (*bta_av_cb.p_cback)(BTA_AV_OFFLOAD_START_RSP_EVT, &value);
+        break;""",
+        "bta_av_aact.cc: handle QTI start subopcode in offload_vendor_callback",
+    )
+    replace_once(
+        p,
+        """void bta_av_vendor_offload_stop() {
+  uint8_t param[255];
+  uint8_t* p_param = param;
+
+  log::debug("");""",
+        """static void bta_av_qti_offload_start(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* offload_start) {
+  uint8_t param[128] = {};
+  uint8_t* p_param = param;
+
+  uint16_t mtu = offload_start->mtu + AVDT_MEDIA_HDR_SIZE;
+  if (mtu > 1008) {
+    mtu = 1008;
+  }
+
+  *p_param++ = kVsQhciA2dpOffloadStart;
+  UINT8_TO_STREAM(p_param, kQtiCodecTypeAptxAdaptive);  // codec_type = 10
+  UINT8_TO_STREAM(p_param, 0);                          // transport_type = SLIMBUS
+  UINT8_TO_STREAM(p_param, kQtiCodecTypeAptxAdaptive);  // stream_type = 10
+  UINT8_TO_STREAM(p_param, 0);                          // dev_index
+  UINT8_TO_STREAM(p_param, 0);                          // max_latency
+  UINT8_TO_STREAM(p_param, 0);                          // delay_reporting
+  UINT8_TO_STREAM(p_param, offload_start->scms_t_enable[0]);  // cp_active
+  UINT8_TO_STREAM(p_param, 2);                          // cp_flag
+  UINT16_TO_STREAM(p_param, static_cast<uint16_t>(offload_start->sample_rate));
+  UINT16_TO_STREAM(p_param, offload_start->acl_hdl);
+  UINT16_TO_STREAM(p_param, offload_start->l2c_rcid);
+  UINT16_TO_STREAM(p_param, mtu);
+  UINT8_TO_STREAM(p_param, 1);                          // stream_start = true
+  UINT8_TO_STREAM(p_param, 0);                          // split_acl = false
+  UINT8_TO_STREAM(p_param, 0);                          // ch_mode = non-TWS
+  UINT16_TO_STREAM(p_param, 150);                       // ttp = 150
+
+  memcpy(p_param, p_scb->cfg.codec_info, AVDT_CODEC_SIZE);
+  p_param += AVDT_CODEC_SIZE;
+
+  bta_av_cb.offload_start_pending_hndl = p_scb->hndl;
+  bta_av_cb.offload_start_v2 = false;
+  s_qti_offload_active = true;
+
+  // Match AOSPA/CLO Qualcomm Single-VSC payload length: (p_param - param) - 1 (= 66 bytes for AVDT_CODEC_SIZE=45)
+  uint8_t cmd_len = static_cast<uint8_t>((p_param - param) - 1);
+  log::info(
+          "QTI aptX-Adaptive offload start: len={} sr={:#x} ACL={:#x} L2CAP={:#x} MTU={}",
+          cmd_len, offload_start->sample_rate, offload_start->acl_hdl, offload_start->l2c_rcid,
+          mtu);
+  get_btm_client_interface().vendor.BTM_VendorSpecificCommand(
+          kHciQtiControllerA2dpOpcode, cmd_len, param, offload_vendor_callback);
+}
+
+void bta_av_vendor_offload_stop() {
+  if (s_qti_offload_active) {
+    s_qti_offload_active = false;
+    uint8_t qti_param[2] = {kVsQhciA2dpOffloadStop, 0};
+    log::info("Sending QTI VS_QHCI_STOP_A2DP_MEDIA");
+    get_btm_client_interface().vendor.BTM_VendorSpecificCommand(
+            kHciQtiControllerA2dpOpcode, sizeof(qti_param), qti_param, offload_vendor_callback);
+    return;
+  }
+
+  uint8_t param[255];
+  uint8_t* p_param = param;
+
+  log::debug("");""",
+        "bta_av_aact.cc: add bta_av_qti_offload_start and QTI offload stop",
+    )
+    replace_once(
+        p,
+        """  if (codec_config->isHardwareProviderCodec()) {
+    bta_av_vendor_offload_start_v2(p_scb, static_cast<A2dpCodecConfigExt*>(codec_config));
+  } else {
+    bta_av_offload_codec_builder(p_scb, &offload_start);
+    bta_av_vendor_offload_start(p_scb, &offload_start);
+  }""",
+        """  if (codec_config->isHardwareProviderCodec()) {
+    bta_av_vendor_offload_start_v2(p_scb, static_cast<A2dpCodecConfigExt*>(codec_config));
+  } else {
+    bta_av_offload_codec_builder(p_scb, &offload_start);
+    if (offload_start.codec_type == BTA_AV_CODEC_TYPE_APTX_ADAPTIVE) {
+      bta_av_qti_offload_start(p_scb, &offload_start);
+    } else {
+      s_qti_offload_active = false;
+      bta_av_vendor_offload_start(p_scb, &offload_start);
+    }
+  }""",
+        "bta_av_aact.cc: route APTX_ADAPTIVE to QTI Split A2DP Single-VSC",
+    )
+    replace_once(
+        p,
+        """    case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD:
+      codec_type = BTA_AV_CODEC_TYPE_APTXHD;
+      break;""",
+        """    case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_HD:
+      codec_type = BTA_AV_CODEC_TYPE_APTXHD;
+      break;
+    case BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_ADAPTIVE:
+      codec_type = BTA_AV_CODEC_TYPE_APTX_ADAPTIVE;
+      break;""",
+        "bta_av_aact.cc: bta_av_offload_codec_builder APTX_ADAPTIVE case",
+    )
+
+
 def patch_stack_android_bp(bt_root: Path) -> None:
     p = bt_root / "system/stack/Android.bp"
     replace_all(
@@ -688,6 +891,8 @@ def main() -> None:
     patch_a2dp_vendor_cc(bt_root)
     patch_a2dp_codec_config_cc(bt_root)
     patch_codec_status_aidl_cc(bt_root)
+    patch_bta_av_api_h(bt_root)
+    patch_bta_av_aact_cc(bt_root)
     patch_stack_android_bp(bt_root)
 
     print("All Bluetooth aptX Adaptive / Lossless patches applied cleanly!")
