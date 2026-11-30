@@ -141,14 +141,21 @@ jobs:
           export GOMEMLIMIT=11GiB
           source build/envsetup.sh
           lunch "aosp_arm64-${TARGET_RELEASE}-userdebug" || lunch "aosp_arm64-trunk_staging-userdebug"
-          # Generate build.aosp_arm64.ninja first, then locate the exact com.android.bt APEX
-          # arm64 variant of libbluetooth_jni.so (includes _scs_ sanitizer & apex suffix).
+          # Generate Soong ninja files first, then locate the exact com.android.bt APEX
+          # arm64 variant of libbluetooth_jni.so (Soong shards ninja files into build.*.ninja).
           m -j4 --soong-only nothing
-          TARGET_SO=$(grep -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/android_arm64_[^ :]*com\.android\.bt[^ :]*/libbluetooth_jni\.so' out/soong/build.aosp_arm64.ninja | grep -v '/unstripped/' | grep -v '/obj/' | head -n 1)
+          echo "=== Soong ninja files ==="
+          find out/soong -maxdepth 2 -name "*.ninja" -exec ls -lh {} +
+          TARGET_SO=$(find out/soong -maxdepth 2 -name "*.ninja" -exec grep -h -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/android_arm64_[^ :]*com\.android\.bt[^ :]*/libbluetooth_jni\.so' {} + | grep -v '/unstripped/' | grep -v '/obj/' | sort -u | head -n 1 || true)
           if [ -z "$TARGET_SO" ]; then
-            echo "Fallback: listing all libbluetooth_jni.so targets in ninja:"
-            grep -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/[^ :]*libbluetooth_jni\.so' out/soong/build.aosp_arm64.ninja | sort -u
-            TARGET_SO=$(grep -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/android_arm64_[^ :]*/libbluetooth_jni\.so' out/soong/build.aosp_arm64.ninja | grep -v '/unstripped/' | head -n 1)
+            echo "Fallback: listing all libbluetooth_jni.so targets across out/soong/*.ninja:"
+            find out/soong -maxdepth 2 -name "*.ninja" -exec grep -h -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/[^ :]*libbluetooth_jni\.so' {} + | sort -u | head -n 30 || true
+            TARGET_SO=$(find out/soong -maxdepth 2 -name "*.ninja" -exec grep -h -oE 'out/soong/\.intermediates/packages/modules/Bluetooth/android/app/libbluetooth_jni/android_arm64_[^ :]*/libbluetooth_jni\.so' {} + | grep -v '/unstripped/' | grep -v '/obj/' | sort -u | head -n 1 || true)
+          fi
+          if [ -z "$TARGET_SO" ]; then
+            echo "ERROR: Failed to find any arm64 libbluetooth_jni.so target in Soong ninja files!"
+            find out/soong -maxdepth 2 -name "*.ninja" -exec grep -h -oE '[^ :]*libbluetooth_jni[^ :]*' {} + | sort -u | head -n 40 || true
+            exit 1
           fi
           echo "Building exact target: $TARGET_SO"
           echo "BUILT_LIB_SO=$AOSP_DIR/$TARGET_SO" >> "$GITHUB_ENV"
